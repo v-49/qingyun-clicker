@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>轻云连点器 · V2.2 交互预览</title>
+<link rel="icon" href="../assets/qingyun.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="screen">
+<main class="window" aria-label="轻云连点器">
+  <header class="titlebar">
+    <img src="../assets/qingyun.png" width="25" height="25" alt="">
+    <strong>轻云连点器</strong><span class="version">V2.2</span>
+    <nav aria-label="窗口操作">
+      <button data-op="help" title="使用说明" aria-label="使用说明" data-icon="help"></button>
+      <button data-op="minimize" aria-label="最小化" title="最小化" data-icon="min"></button>
+      <button data-op="maximize" aria-label="最大化或还原" title="最大化或还原" data-icon="max"></button>
+      <button data-op="close" aria-label="关闭" title="关闭" data-icon="close"></button>
+    </nav>
+  </header>
+  <div class="summary">
+    <button id="current" data-op="locate" title="定位当前组"></button>
+    <span id="counts"></span>
+    <span id="status" role="status"></span>
+  </div>
+  <div class="body" id="groups"></div>
+  <footer>
+    <div class="cluster">
+      <button class="border" data-op="add" data-icon="plus">添加动作</button>
+      <button data-op="new">新分组</button>
+      <button data-icon="more" data-op="file" title="导入、导出、恢复配置" aria-label="配置管理"></button>
+    </div>
+    <div class="cluster actions">
+      <button class="border" data-op="record" id="rec"></button>
+      <div class="timer border">
+        <button id="timer" data-op="timer" aria-label="定时关机" aria-keyshortcuts="ArrowUp ArrowDown"></button>
+        <button id="flip" data-op="flip" data-icon="updown" title="切换关机与黑屏" aria-label="切换定时关机或黑屏"></button>
+      </div>
+    </div>
+    <div class="cluster exec">
+      <span>总启停</span><button class="border" id="key" data-op="hotkey"></button>
+      <button class="primary" data-op="start" id="start"></button>
+    </div>
+  </footer>
+  <div class="toast" role="status" hidden></div>
+</main>
+<div class="caption">网页交互预览 <span>·</span> 仅模拟操作，不会控制电脑</div>
+<button class="reopen border" data-op="reopen" hidden><img src="../assets/qingyun.png" alt="" width="28" height="28"> 打开轻云连点器</button>
+</div>
+<div id="popup" hidden></div>
+<dialog aria-labelledby="dlgtitle"></dialog>
+<input id="file" type="file" accept=".json,application/json" hidden>
+<script src="app.js"></script>
+</body>
+</html>
