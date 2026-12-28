@@ -7,6 +7,14 @@ import time
 from pathlib import Path
 
 
+def start_blank_saver() -> None:
+    """Launch only the Windows blank saver. Never fall back to power actions."""
+    executable = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "scrnsave.scr"
+    if not executable.is_file():
+        raise FileNotFoundError("找不到 Windows 空白屏幕保护程序 scrnsave.scr。")
+    subprocess.Popen([str(executable), "/s"], cwd=str(executable.parent))
+
+
 def shutdown_windows() -> None:
     executable = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "shutdown.exe"
     result = subprocess.run(

@@ -13,7 +13,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QSettings, QSignalBlocker, QSize, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QIcon, QIntValidator, QKeyEvent, QMouseEvent, QPainter, QPalette, QPen
+from PySide6.QtGui import QColor, QFont, QIcon, QIntValidator, QKeyEvent, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -41,485 +41,26 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ahk_engine import AhkRunner, find_ahk
+from desktop_style import APP_QSS
+from desktop_controls import TimerButton, HelpDialog, EnableSwitch, icon, restyle
+from app_session import SingleWindow, app_settings, validate_import
 from app_version import APP_NAME, APP_TITLE, APP_VERSION
 from models import DEFAULT_PRESS_MS, ActionConfig, InputAtom, InputBinding
 from input_names import VK_NAMES, MOUSE_NAMES, atom_name, binding_name, binding_display
 from recording_models import RecordedSequence
 from recorder import NativeRecorder, RECORDING_START_DELAY_SECONDS
-from scheduler import NativeScheduler, validate_actions, find_overlaps
+from scheduler import NativeScheduler, validate_actions, find_overlaps, minimum_cycle_ms
 from shutdown_timer import ShutdownCountdown
 from wininput import (
     MOD_ALT,
     MOD_CONTROL,
     MOD_SHIFT,
     MOD_WIN,
-    WindowInfo,
     binding_atoms,
     is_window,
     register_hotkey,
     unregister_hotkey,
-    visible_windows,
 )
-
-
-APP_QSS = r"""
-QMainWindow, QWidget#root {
-    background: #faf9f6;
-    color: #292f29;
-    font-family: "Microsoft YaHei UI";
-    font-size: 14px;
-}
-
-QLabel#columnLabel, QLabel#engineLabel, QLabel#globalLabel {
-    color: #747a70;
-    font-size: 13px;
-    font-weight: 500;
-}
-
-QPushButton, QSpinBox {
-    min-height: 32px;
-    border: 1px solid #e0e2d9;
-    border-radius: 8px;
-    background: #fdfdfb;
-    color: #292f29;
-    padding: 0 12px;
-}
-
-QPushButton:hover, QSpinBox:hover {
-    border-color: #bcc6b6;
-    background: #f5f6f0;
-}
-
-QPushButton:focus, QSpinBox:focus {
-    border: 1px solid #465e49;
-}
-
-QPushButton:disabled, QSpinBox:disabled {
-    color: #a1a79c;
-    background: #eeefe9;
-    border-color: #e0e2d9;
-}
-
-QPushButton#primaryButton {
-    min-width: 80px;
-    border-color: #2c3c30;
-    background: #2c3c30;
-    color: #fdfdfb;
-    font-size: 14px;
-    font-weight: 600;
-}
-
-QPushButton#primaryButton:hover {
-    border-color: #223026;
-    background: #223026;
-}
-
-QPushButton#addButton {
-    min-width: 32px;
-    max-width: 32px;
-    border-color: #c9d3c5;
-    background: #eef2e9;
-    color: #2c3c30;
-    font-weight: 600;
-    padding: 0;
-}
-
-QPushButton#addButton:hover {
-    border-color: #85b29d;
-    background: #e3f2eb;
-}
-
-QPushButton#quietButton, QPushButton#addGroupButton {
-    min-height: 30px;
-    border-color: transparent;
-    background: transparent;
-    color: #747a70;
-    padding: 0 10px;
-}
-
-QPushButton#quietButton:hover, QPushButton#addGroupButton:hover {
-    border-color: transparent;
-    background: #eeede8;
-    color: #292f29;
-}
-
-QPushButton#hotkeyButton {
-    min-width: 36px;
-    max-width: 160px;
-    text-align: center;
-    padding: 0 3px;
-}
-
-QFrame#engineSwitch {
-    min-height: 32px;
-    max-height: 32px;
-    border: 1px solid #e0e2d9;
-    border-radius: 8px;
-    background: #eeede8;
-}
-
-QPushButton#engineOption {
-    min-height: 30px;
-    max-height: 30px;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: #444d43;
-    padding: 0 7px;
-}
-
-QPushButton#engineOption:hover:!checked {
-    border: 0;
-    background: #e4e5dd;
-}
-
-QPushButton#engineOption:checked {
-    border: 0;
-    background: #fdfdfb;
-    color: #2c3c30;
-    font-weight: 600;
-}
-
-QPushButton#targetWindowButton {
-    width: 80px;
-    color: #2c3c30;
-}
-
-QScrollArea#groupScroll {
-    border: 1px solid #e0e2d9;
-    border-radius: 12px;
-    background: #fdfdfb;
-}
-
-QWidget#groupsPanel {
-    background: #fdfdfb;
-}
-
-QFrame#groupFrame {
-    border: 0;
-    border-bottom: 1px solid #e0e2d9;
-    background: #fdfdfb;
-}
-
-QFrame#groupHeader {
-    min-height: 42px;
-    border: 0;
-    background: #f1f2ed;
-}
-
-QFrame#groupFrame[active="true"] QFrame#groupHeader {
-    background: #e9eee5;
-}
-
-QPushButton#groupToggle, QPushButton#groupName, QPushButton#groupDelete {
-    min-height: 27px;
-    border-color: transparent;
-    background: transparent;
-}
-
-QPushButton#groupToggle {
-    width: 28px;
-    color: #8a9384;
-    padding: 0;
-}
-
-QPushButton#groupName {
-    color: #292f29;
-    font-size: 14px;
-    font-weight: 600;
-    text-align: left;
-    padding: 0 2px;
-}
-
-QFrame#groupFrame[active="true"] QPushButton#groupName {
-    color: #2c3c30;
-}
-
-QPushButton#groupDelete {
-    width: 28px;
-    color: #9ba397;
-    font-size: 16px;
-    padding: 0;
-}
-
-QPushButton#groupDelete:hover {
-    border-color: transparent;
-    background: #f7e9e7;
-    color: #aa352e;
-}
-
-QLabel#groupCount {
-    color: #747a70;
-    font-size: 13px;
-    font-weight: 500;
-}
-
-QLabel#activeDot {
-    color: #2c3c30;
-    font-size: 15px;
-}
-
-QLabel#emptyGroup {
-    min-height: 62px;
-    color: #7f7f85;
-    font-weight: 500;
-    background: #fdfdfb;
-}
-
-QFrame#actionRow {
-    min-height: 52px;
-    border: 0;
-    border-top: 1px solid #e0e2d9;
-    background: #fdfdfb;
-}
-
-QLabel#dragHandle {
-    color: #afb6a9;
-    font-size: 14px;
-}
-
-QPushButton#deleteAction {
-    width: 20px;
-    min-height: 24px;
-    border-color: transparent;
-    background: transparent;
-    color: #929b8c;
-    font-size: 17px;
-    padding: 0;
-}
-
-QPushButton#deleteAction:hover {
-    border-color: transparent;
-    background: #f7e9e7;
-    color: #aa352e;
-}
-
-QWidget#executionControl {
-    border: 1px solid transparent;
-    border-radius: 11px;
-    background: #eeede8;
-}
-
-QPushButton#modeButton, QPushButton#stateButton {
-    min-height: 30px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    padding: 0 3px;
-    font-size: 12px;
-}
-
-QPushButton#modeButton:hover {
-    background: #e4e5dd;
-}
-
-QPushButton#modeButton:checked {
-    border: 0;
-    background: #fdfdfb;
-    color: #2c3c30;
-    font-weight: 600;
-}
-
-QPushButton#stateButton:checked {
-    border: 1px solid #dce3e7;
-    background: #ebeff1;
-    color: #485863;
-    font-weight: 600;
-}
-
-QPushButton#stateButton:checked:hover {
-    background: #e1e8ec;
-    border-color: #c6d2da;
-}
-
-QPushButton#stateButton:checked:pressed {
-    background: #d6e0e6;
-    border-color: #b7c7d1;
-}
-
-QPushButton#stateButton:focus { border: 1px solid #7d939f; }
-
-QPushButton#stateButton:!checked {
-    color: #747a70;
-    background: #d8dbd3;
-}
-
-QPushButton#recordButton {
-    text-align: left;
-    color: #3d453d;
-    font-weight: 500;
-}
-
-QFrame#intervalField {
-    min-height: 32px;
-    max-height: 32px;
-    border: 1px solid #e0e2d9;
-    border-radius: 8px;
-    background: #fdfdfb;
-}
-
-QFrame#intervalField:hover {
-    border-color: #bcc6b6;
-    background: #f5f6f0;
-}
-
-QFrame#intervalField:disabled {
-    border-color: #e0e2d9;
-    background: #eeefe9;
-}
-
-QSpinBox#intervalSpin {
-    min-width: 44px;
-    min-height: 28px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    padding: 0;
-    selection-background-color: #2c3c30;
-}
-
-QSpinBox#intervalSpin:hover, QSpinBox#intervalSpin:focus {
-    border: 0;
-    background: transparent;
-}
-
-QLabel#intervalUnit {
-    color: #747a70;
-    font-size: 12px;
-    font-weight: 500;
-}
-
-QLabel#intervalUnit:disabled {
-    color: #a8a8ad;
-}
-
-QDialog#captureDialog {
-    background: #faf9f6;
-}
-
-QLabel#capturePrompt {
-    min-height: 76px;
-    border: 1px dashed #c9d3c5;
-    border-radius: 10px;
-    background: #fdfdfb;
-    color: #2c3c30;
-    font-size: 15px;
-    font-weight: 600;
-}
-
-QScrollBar:vertical {
-    width: 12px;
-    margin: 2px;
-    background: transparent;
-}
-
-QScrollBar::handle:vertical {
-    min-height: 34px;
-    border-radius: 5px;
-    background: #bec6b7;
-}
-
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-    height: 0;
-}
-QPushButton#shutdownButton {
-    background: #e9eee5;
-    color: #2c3c30;
-    border: 0;
-    border-radius: 10px;
-    padding: 0 10px;
-    font-weight: 600;
-}
-QPushButton#shutdownButton:hover { background: #dce5d7; }
-QPushButton#shutdownButton[active="true"] {
-    background: #fff0da;
-    color: #845019;
-}
-QPushButton#shutdownButton[active="true"]:hover { background: #ffe3b5; }
-QPushButton#shutdownButton:focus { border: 1px solid #465e49; }
-QPushButton:pressed { background: #e4e8dd; }
-QPushButton#primaryButton:pressed { background: #1c281f; }
-QFrame#groupHeader { background: #f1f2ed; }
-QFrame#groupFrame[active="true"] QFrame#groupHeader { background: #e9eee5; }
-QPushButton#recordButton { border-color: #e0e2d9; border-radius: 10px; }
-QPushButton#recordButton:focus { border-color: #465e49; }
-QPushButton#primaryButton { border-radius: 10px; }
-QLineEdit { selection-background-color: #2c3c30; selection-color: #fdfdfb; }
-QDialog#shutdownDialog { background: #faf9f6; }
-QLabel#durationTitle { font-size: 18px; font-weight: 600; color: #292f29; }
-QLabel#durationHint { color: #747a70; font-size: 12px; }
-QLineEdit#durationInput {
-    background: #fdfdfb; color: #292f29; font-size: 30px;
-    border: 1px solid #e0e2d9; border-radius: 10px; padding: 6px;
-    selection-background-color: #2c3c30;
-}
-QLineEdit#durationInput:focus { border-color: #2c3c30; }
-QLabel#durationUnit { font-size: 14px; color: #747a70; }
-QPushButton#primaryButton[launch="true"] {
-    background: #ebeff1;
-    color: #485863;
-    border: 1px solid #dce3e7;
-}
-QPushButton#primaryButton[launch="true"]:hover {
-    background: #e1e8ec;
-    border-color: #c6d2da;
-}
-QPushButton#primaryButton[launch="true"]:pressed {
-    background: #d6e0e6;
-    border-color: #b7c7d1;
-}
-QPushButton#primaryButton[launch="true"]:focus {
-    border-color: #7d939f;
-}
-QPushButton#primaryButton[launch="true"]:disabled {
-    background: #f0f2f3;
-    color: #9aa5ab;
-    border-color: #e3e8eb;
-}
-QWidget#executionControl:disabled { background: #eeefe9; }
-QPushButton#modeButton:disabled, QPushButton#stateButton:disabled,
-QPushButton#modeButton:disabled:checked, QPushButton#stateButton:disabled:checked {
-    color: #a1a79c; background: transparent; border: 0; font-weight: 400;
-}
-QPushButton#bindButton {
-    min-height: 30px; padding: 0; font-size: 12px; color: #747a70;
-    border-color: #e0e2d9; background: #fdfdfb;
-}
-QPushButton#bindButton[bound="true"] {
-    color: #485863; background: #ebeff1; border-color: #c6d2da; font-weight: 600;
-}
-QPushButton#bindButton:hover { border-color: #7d939f; }
-QPushButton#bindButton:disabled { color: #a1a79c; background: #eeefe9; }
-QPushButton#recordButton:disabled { color: #a1a79c; background: #eeefe9; }
-QDialog#bindingEditor { background: #faf9f6; }
-QDialog#sequenceEditor { background: #faf9f6; }
-QDialog#sequenceEditor QTableWidget { background: #fdfdfb; border: 1px solid #dfe2d8; gridline-color: #e6e8df; selection-background-color: #e8eeeb; selection-color: #292f29; }
-QDialog#sequenceEditor QTableWidget::item { border: none; padding-left: 5px; }
-QDialog#sequenceEditor QTableWidget::item:selected { background: #e8eeeb; color: #292f29; border: none; }
-QDialog#sequenceEditor QHeaderView::section { background: #e9eee3; border: 0; border-bottom: 1px solid #dfe2d8; padding: 7px; color: #444d43; }
-QDialog#sequenceEditor QLabel#bindingPreview { color: #485863; font-size: 12px; }
-QDialog#bindingEditor QLabel { color: #444d43; }
-QDialog#bindingEditor QLabel:disabled { color: #a1a79c; }
-QComboBox#bindingMode {
-    min-height: 32px; padding: 0 10px; border: 1px solid #e0e2d9;
-    border-radius: 8px; background: #fdfdfb; color: #292f29;
-}
-QComboBox#bindingMode:focus { border-color: #465e49; }
-QComboBox#bindingMode:disabled { color: #a1a79c; background: #eeefe9; }
-QComboBox#bindingMode::drop-down { border: 0; width: 28px; }
-QComboBox#bindingMode::down-arrow { image: none; }
-QComboBox#bindingMode QAbstractItemView {
-    background: #fdfdfb; color: #292f29; selection-background-color: #e9eee5;
-    selection-color: #292f29; border: 1px solid #c9d3c5;
-}
-QPushButton#captureField { text-align: left; padding: 0 10px; }
-QPushButton#captureField[capturing="true"] {
-    border-color: #465e49; background: #eef2e9; color: #2c3c30;
-}
-QDialog#bindingEditor QLabel#bindingError { color: #aa352e; font-size: 12px; }
-QDialog#bindingEditor QLabel#bindingPreview { color: #485863; font-size: 12px; }
-"""
 
 
 def resource_path(filename: str) -> str:
@@ -797,9 +338,11 @@ class UiBridge(QObject):
 
 class DragHandle(QLabel):
     def __init__(self, action: "ActionRow") -> None:
-        super().__init__("⋮⋮")
+        super().__init__()
         self.action = action
         self.setObjectName("dragHandle")
+        self.setPixmap(icon("grip", "#96a4b6").pixmap(16, 16))
+        self.setAccessibleName("拖动排序")
         self.setFixedWidth(16)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setToolTip("按住并上下拖动排序")
@@ -831,13 +374,15 @@ class ShutdownDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("定时关机")
+        self.blank = bool(parent and parent.shutdown_button.blank)
+        self.action_name = "黑屏" if self.blank else "关机"
+        self.setWindowTitle("定时" + self.action_name)
         self.setObjectName("shutdownDialog")
-        self.setFixedWidth(340)
+        self.setFixedWidth(372)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 20)
         layout.setSpacing(18)
-        title = QLabel("在这段时间后关机")
+        title = QLabel("在这段时间后" + self.action_name)
         title.setObjectName("durationTitle")
         layout.addWidget(title)
         duration = QHBoxLayout()
@@ -857,14 +402,26 @@ class ShutdownDialog(QDialog):
             duration.addWidget(unit)
         duration.addStretch()
         layout.addLayout(duration)
-        self.hint = QLabel("再次点击可取消，退出软件自动取消。")
+        quick = QHBoxLayout()
+        quick.setSpacing(6)
+        for minutes, caption in ((15, "15 分钟"), (30, "30 分钟"), (60, "1 小时"), (120, "2 小时")):
+            button = QPushButton(caption)
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _, m=minutes: self.set_duration(m))
+            quick.addWidget(button)
+        layout.addLayout(quick)
+        self.note = ("到时停止动作并启动空白屏保。移动鼠标或按键即可返回。"
+                     if self.blank else "到时停止动作并请求 Windows 关机。请提前保存文件。")
+        self.hint = QLabel(self.note + " 点击倒计时或退出软件可取消。")
+        self.hint.setWordWrap(True)
+        self.hint.setMinimumHeight(52)
         self.hint.setObjectName("durationHint")
         layout.addWidget(self.hint)
         buttons = QHBoxLayout()
         buttons.addStretch()
         cancel = QPushButton("取消")
         cancel.clicked.connect(self.reject)
-        self.confirm = QPushButton("开始计时")
+        self.confirm = QPushButton("开始" + self.action_name + "计时")
         self.confirm.setObjectName("primaryButton")
         self.confirm.setDefault(True)
         self.confirm.clicked.connect(self.accept)
@@ -876,13 +433,17 @@ class ShutdownDialog(QDialog):
         self.minutes.setFocus()
         self.minutes.selectAll()
 
+    def set_duration(self, minutes):
+        self.hours.setText(str(minutes // 60))
+        self.minutes.setText(str(minutes % 60))
+
     def total_minutes(self):
         return int(self.hours.text() or 0) * 60 + int(self.minutes.text() or 0)
 
     def validate_duration(self):
         valid = self.hours.hasAcceptableInput() and self.minutes.hasAcceptableInput() and 1 <= self.total_minutes() <= 10080
         self.confirm.setEnabled(valid)
-        self.hint.setText("再次点击可取消，退出软件自动取消。" if valid else "请填写 1 分钟至 168 小时，分钟为 0–59。")
+        self.hint.setText(self.note + " 点击倒计时或退出软件可取消。" if valid else "请填写 1 分钟至 168 小时，分钟为 0–59。")
 
     def accept(self):
         self.validate_duration()
@@ -899,36 +460,11 @@ class IntervalField(QFrame):
         super().mousePressEvent(event)
 
 
-class IntervalEdit(QLineEdit):
-    """Native editing, with compact trailing zeros only when not editing."""
-
-    def paintEvent(self, event):
-        value = self.text()
-        if self.hasFocus() or len(value) < 3 or not value.endswith("00"):
-            super().paintEvent(event)
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        font = self.font()
-        small = QFont(font)
-        small.setPixelSize(max(9, round(QFontMetricsF(font).height() * 0.55)))
-        normal_metrics, small_metrics = QFontMetricsF(font), QFontMetricsF(small)
-        width = normal_metrics.horizontalAdvance(value[:-2]) + small_metrics.horizontalAdvance("00")
-        x = self.width() - width - 2
-        baseline = (self.height() - normal_metrics.height()) / 2 + normal_metrics.ascent()
-        painter.setPen(self.palette().color(QPalette.ColorGroup.Active if self.isEnabled() else QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text))
-        painter.setFont(font)
-        painter.drawText(int(x), int(baseline), value[:-2])
-        painter.setFont(small)
-        painter.drawText(int(x + normal_metrics.horizontalAdvance(value[:-2])), int(baseline), "00")
-
-
 class IntervalSpinBox(QSpinBox):
     def __init__(self):
         super().__init__()
-        self.setLineEdit(IntervalEdit())
         self.setAccessibleName("动作间隔，毫秒")
-        self.setToolTip("1–99999 毫秒；点击编辑完整数字，末尾两个零在显示时缩小")
+        self.setToolTip("两次按下之间的间隔，单位为毫秒")
 
 
 def press_duration_field(value: int = DEFAULT_PRESS_MS) -> tuple[IntervalField, IntervalSpinBox]:
@@ -1222,23 +758,27 @@ class ActionRow(QFrame):
         self.setObjectName("actionRow")
 
         row = QHBoxLayout(self)
-        row.setContentsMargins(6, 7, 6, 7)
-        row.setSpacing(4)
+        row.setContentsMargins(10, 9, 10, 9)
+        row.setSpacing(7)
 
         self.drag_handle = DragHandle(self)
         row.addWidget(self.drag_handle)
 
-        self.remove_button = QPushButton("×")
+        self.remove_button = QPushButton()
+        self.remove_button.setIcon(icon("minus", "#8290a2"))
+        self.remove_button.setAccessibleName("删除动作")
         self.remove_button.setObjectName("deleteAction")
         self.remove_button.setFixedWidth(20)
         self.remove_button.setToolTip("删除动作")
         self.remove_button.clicked.connect(lambda: owner.remove_action(self))
-        row.addWidget(self.remove_button)
+        self.state_button = EnableSwitch()
+        row.addWidget(self.state_button)
 
         execution = QWidget()
         self.execution_control = execution
         execution.setObjectName("executionControl")
-        execution.setFixedWidth(126)
+        execution.setFixedWidth(104)
+        execution.setFixedHeight(34)
         execution_layout = QHBoxLayout(execution)
         execution_layout.setContentsMargins(3, 3, 3, 3)
         execution_layout.setSpacing(2)
@@ -1250,12 +790,6 @@ class ActionRow(QFrame):
         self.hold_button = QPushButton("按住")
         self.hold_button.setObjectName("modeButton")
         self.hold_button.setCheckable(True)
-        self.state_button = QPushButton("启")
-        self.state_button.setObjectName("stateButton")
-        self.state_button.setCheckable(True)
-        self.state_button.setChecked(True)
-        self.state_button.setFixedWidth(28)
-
         modes = QButtonGroup(self)
         modes.setExclusive(True)
         modes.addButton(self.repeat_button)
@@ -1263,8 +797,11 @@ class ActionRow(QFrame):
         self._modes = modes
 
         execution_layout.addWidget(self.repeat_button, 1)
-        execution_layout.addWidget(self.state_button)
         execution_layout.addWidget(self.hold_button, 1)
+        self.bound_label = QLabel()
+        self.bound_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.bound_label.setObjectName("meta")
+        execution_layout.addWidget(self.bound_label, 1)
         row.addWidget(execution)
 
         self.record_button = QPushButton("未设置按键")
@@ -1274,9 +811,11 @@ class ActionRow(QFrame):
         self.record_button.clicked.connect(self.capture_binding)
         row.addWidget(self.record_button, 1)
 
-        self.settings_button = QPushButton("绑")
+        self.settings_button = QPushButton("绑定")
         self.settings_button.setObjectName("bindButton")
-        self.settings_button.setFixedWidth(32)
+        self.settings_button.setFixedWidth(60)
+        self.settings_button.setIcon(icon("link", "#4773a4", 14))
+        self.settings_button.setIconSize(QSize(14, 14))
         self.settings_button.setAccessibleName("绑定按键")
         self.settings_button.setToolTip("绑定触发键")
         self.settings_button.clicked.connect(self.edit_action)
@@ -1284,18 +823,21 @@ class ActionRow(QFrame):
 
         self.interval_field = IntervalField()
         self.interval_field.setObjectName("intervalField")
-        self.interval_field.setFixedWidth(78)
+        self.interval_field.setFixedWidth(110)
         interval_layout = QHBoxLayout(self.interval_field)
         interval_layout.setContentsMargins(4, 1, 4, 1)
         interval_layout.setSpacing(2)
 
+        self.interval_caption = QLabel("间隔")
+        self.interval_caption.setObjectName("intervalUnit")
+        interval_layout.addWidget(self.interval_caption)
         self.interval_spin = IntervalSpinBox()
         self.interval_spin.setObjectName("intervalSpin")
         self.interval_spin.setRange(1, 99999)
         self.interval_spin.setValue(150)
         self.interval_spin.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.interval_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-        self.interval_spin.valueChanged.connect(owner.window.schedule_save)
+        self.interval_spin.valueChanged.connect(self.timing_changed)
         interval_layout.addWidget(self.interval_spin)
 
         interval_unit = QLabel("ms")
@@ -1305,8 +847,9 @@ class ActionRow(QFrame):
         row.addWidget(self.interval_field)
 
         self.press_field, self.press_spin = press_duration_field()
-        self.press_spin.valueChanged.connect(owner.window.schedule_save)
+        self.press_spin.valueChanged.connect(self.timing_changed)
         row.addWidget(self.press_field)
+        row.addWidget(self.remove_button)
 
         self.hold_button.toggled.connect(self.update_controls)
         self.repeat_button.toggled.connect(self.update_controls)
@@ -1326,11 +869,9 @@ class ActionRow(QFrame):
         dialog = CaptureDialog(self, allow_mouse=True, title="录入动作")
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.binding is None:
             return
-        previous = self.binding
         self.binding = dialog.binding
         self.refresh_binding()
-        if previous is None and self.binding.kind == "mouse" and self.binding.code == "left" and self.interval_spin.value() == 150:
-            self.interval_spin.setValue(8)
+        self.update_timing_hint()
         self.owner.window.schedule_save()
 
     def edit_action(self) -> None:
@@ -1371,24 +912,60 @@ class ActionRow(QFrame):
         if self.trigger:
             label += " · 循环" if self.sequence and self.execution_mode in ("repeat", "hold") else " · 跟随" if self.execution_mode == "hold" else " · 连发" if self.execution_mode == "repeat" else " · 单次" if self.repeat_count == 1 else f" ×{self.repeat_count} · 短发"
         self.record_button.setText(label)
-        self.record_button.setToolTip(f"{label}；点击查看、编辑录制步骤" if self.sequence else f"{label}；点击编辑绑定" if self.trigger else "点击录入输出，点“绑”设置触发键")
+        self.record_button.setToolTip(f"{label}；点击查看、编辑录制步骤" if self.sequence else f"{label}；点击编辑绑定" if self.trigger else "点击录入输出，点“绑定”设置触发键")
         self.settings_button.setProperty("bound", self.trigger is not None)
         self.settings_button.setToolTip("编辑绑定；随总开关启用" if self.trigger else "绑定触发键")
         self.settings_button.style().unpolish(self.settings_button)
         self.settings_button.style().polish(self.settings_button)
 
-    def update_controls(self) -> None:
+    def timing_changed(self):
+        if hasattr(self, "press_spin"):
+            self.update_timing_hint()
+        self.owner.window.schedule_save()
+
+    def update_timing_hint(self):
+        config = self.action_config()
+        limit = None
+        if self.sequence:
+            text = "整段回放结束后等待的时间"
+        elif config and (config.mode == "repeat" or config.mode == "burst" and config.repeat_count > 1):
+            minimum = minimum_cycle_ms(config)
+            text = f"理论最短周期 {minimum} ms，约每秒最多 {1000 / minimum:.1f} 次。实际速度还受系统和目标软件影响。"
+            if minimum > config.interval_ms:
+                limit = minimum
+                text = "持续或组合间隔限制了连点速度。" + text
+        else:
+            text = "两次按下之间的间隔"
+        self.cycle_limit = limit
+        self.interval_caption.setText("等待" if self.sequence else "间隔")
+        self.interval_field.setToolTip(text)
+        self.interval_spin.setToolTip(text)
+        self.interval_spin.setAccessibleDescription(text)
+        if bool(self.interval_field.property("limited")) != bool(limit):
+            self.interval_field.setProperty("limited", bool(limit))
+            restyle(self.interval_field)
+
+    def update_controls(self, *_, save=True) -> None:
         bound = self.trigger is not None
         if not bound:
             self.execution_mode = ("repeat" if self.repeat_button.isChecked() else "burst") if self.sequence else "hold" if self.hold_button.isChecked() else "repeat"
             self.automatic_mode = self.execution_mode
             if self.sequence:
                 self.repeat_count = 1
+        self.repeat_button.setVisible(not bound)
+        self.hold_button.setVisible(not bound and self.sequence is None)
+        self.bound_label.setVisible(bound)
+        if bound:
+            self.bound_label.setText("按住循环" if self.sequence and self.execution_mode in ("hold", "repeat")
+                                     else "跟随按住" if self.execution_mode == "hold"
+                                     else "按住连发" if self.execution_mode == "repeat"
+                                     else "单次触发" if self.repeat_count == 1 else f"短连发 ×{self.repeat_count}")
         self.repeat_button.setText("循环" if self.sequence else "间隔")
         self.repeat_button.setToolTip("已绑定，只由触发键执行；自动模式不生效" if bound else "勾选循环；取消后仅回放一次" if self.sequence else "按间隔自动执行")
         self.refresh_binding()
         enabled = self.state_button.isChecked()
         self.state_button.setText("启" if enabled else "停")
+        self.state_button.setAccessibleName("停用这条动作" if enabled else "启用这条动作")
         self.execution_control.setEnabled(not self._locked)
         self.state_button.setEnabled(not self._locked)
         self.state_button.setToolTip("启用或停用这一条动作；随总开关执行")
@@ -1401,7 +978,7 @@ class ActionRow(QFrame):
         self.interval_field.setEnabled(enabled and repeating and not self._locked)
         self.press_field.setEnabled(enabled and taps and not self._locked)
         self.press_spin.setReadOnly(self.sequence is not None)
-        self.interval_field.setToolTip("每次完整回放之后等待的时间" if self.sequence else "按下到下一次按下的间隔")
+        self.update_timing_hint()
         if self.sequence:
             self.interval_spin.setMinimum(0)
             self.press_spin.setRange(0, 86_400_000)
@@ -1412,7 +989,8 @@ class ActionRow(QFrame):
         for label in self.press_field.findChildren(QLabel):
             if label.text() in ("持续", "时长"):
                 label.setText("时长" if self.sequence else "持续")
-        self.owner.window.schedule_save()
+        if save:
+            self.owner.window.schedule_save()
 
     def action_config(self) -> ActionConfig | None:
         if not self.state_button.isChecked() or self.binding is None and self.sequence is None:
@@ -1483,7 +1061,7 @@ class ActionRow(QFrame):
         self._locked = locked
         self.drag_handle.setDisabled(locked)
         self.remove_button.setDisabled(locked)
-        self.update_controls()
+        self.update_controls(save=False)
 
 
 class GroupWidget(QFrame):
@@ -1500,13 +1078,15 @@ class GroupWidget(QFrame):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        header = QFrame()
+        self.header = header = QFrame()
         header.setObjectName("groupHeader")
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(14, 6, 12, 6)
         header_layout.setSpacing(6)
 
-        self.toggle_button = QPushButton("▾")
+        self.toggle_button = QPushButton()
+        self.toggle_button.setIcon(icon("down"))
+        self.toggle_button.setAccessibleName("折叠或展开动作组")
         self.toggle_button.setObjectName("groupToggle")
         self.toggle_button.setToolTip("折叠动作组")
         self.toggle_button.clicked.connect(self.toggle_collapsed)
@@ -1514,6 +1094,10 @@ class GroupWidget(QFrame):
 
         self.name_button = QPushButton(name)
         self.name_button.setObjectName("groupName")
+        self.name_button.setToolTip(name + "  ·  点击切换当前组，右键管理")
+        self.name_button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.name_button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.name_button.customContextMenuRequested.connect(lambda _: window.manage_group(self))
         self.name_button.clicked.connect(lambda: window.activate_group(self))
         header_layout.addWidget(self.name_button, 1)
 
@@ -1521,18 +1105,19 @@ class GroupWidget(QFrame):
         self.count_label.setObjectName("groupCount")
         header_layout.addWidget(self.count_label)
 
-        self.delete_button = QPushButton("×")
-        self.delete_button.setObjectName("groupDelete")
-        self.delete_button.setToolTip("删除动作组")
-        self.delete_button.clicked.connect(lambda: window.delete_group(self))
-        header_layout.addWidget(self.delete_button)
-
-        self.active_dot = QLabel("●")
-        self.active_dot.setObjectName("activeDot")
-        self.active_dot.setFixedWidth(14)
-        self.active_dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.active_dot = QLabel()
+        self.active_dot.setFixedWidth(18)
+        self.active_dot.setPixmap(icon("check","#096cde").pixmap(17,17))
+        self.active_dot.setAccessibleName("当前组")
         self.active_dot.hide()
-        header_layout.addWidget(self.active_dot)
+        header_layout.insertWidget(2, self.active_dot)
+        self.delete_button = QPushButton()
+        self.delete_button.setIcon(icon("more"))
+        self.delete_button.setObjectName("groupDelete")
+        self.delete_button.setToolTip("重命名、复制或删除组")
+        self.delete_button.setAccessibleName("管理动作组")
+        self.delete_button.clicked.connect(lambda: window.manage_group(self))
+        header_layout.addWidget(self.delete_button)
         outer.addWidget(header)
 
         self.actions_widget = QWidget()
@@ -1540,9 +1125,10 @@ class GroupWidget(QFrame):
         self.actions_layout.setContentsMargins(0, 0, 0, 0)
         self.actions_layout.setSpacing(0)
 
-        self.empty_label = QLabel("当前动作组还没有动作")
+        self.empty_label = QPushButton("添加第一个动作")
         self.empty_label.setObjectName("emptyGroup")
-        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_label.setIcon(icon("plus","#0a72d8"))
+        self.empty_label.clicked.connect(lambda: window.add_to_group(self))
         self.actions_layout.addWidget(self.empty_label)
         outer.addWidget(self.actions_widget)
 
@@ -1554,6 +1140,9 @@ class GroupWidget(QFrame):
     def set_active(self, active: bool) -> None:
         self.setProperty("active", active)
         self.active_dot.setVisible(active)
+        for part in (self.header, self.name_button):
+            part.setProperty("active", active)
+            restyle(part)
         self.style().unpolish(self)
         self.style().polish(self)
         self.update()
@@ -1561,7 +1150,9 @@ class GroupWidget(QFrame):
     def toggle_collapsed(self) -> None:
         self.collapsed = not self.collapsed
         self.actions_widget.setVisible(not self.collapsed)
-        self.toggle_button.setText("▸" if self.collapsed else "▾")
+        self.toggle_button.setIcon(icon("right" if self.collapsed else "down"))
+        self.header.setProperty("folded", self.collapsed)
+        restyle(self.header)
         self.toggle_button.setToolTip("展开动作组" if self.collapsed else "折叠动作组")
 
     def add_action(self, data: dict | None = None) -> None:
@@ -1575,7 +1166,12 @@ class GroupWidget(QFrame):
     def remove_action(self, action: ActionRow) -> None:
         if action not in self.actions:
             return
+        if self.window._running or self.window.recorder:
+            return
+        self.window.remember_deleted(self, self.actions.index(action), action.to_dict())
         self.actions.remove(action)
+        self.actions_layout.removeWidget(action)
+        action.hide()
         action.deleteLater()
         self.refresh_count()
 
@@ -1602,6 +1198,7 @@ class GroupWidget(QFrame):
 
     def set_locked(self, locked: bool) -> None:
         self.name_button.setEnabled(True)
+        self.empty_label.setDisabled(locked)
         self.delete_button.setDisabled(locked)
         for action in self.actions:
             action.set_locked(locked)
@@ -1623,8 +1220,14 @@ class ClickerShell(QMainWindow):
         icon_path = resource_path("app.ico")
         if Path(icon_path).exists():
             self.setWindowIcon(QIcon(icon_path))
-        self._settings = settings if settings is not None else QSettings("Clicker", "Clicker")
+        self._settings = settings if settings is not None else QSettings("Clicker", "QingyunClicker")
         self._loading = True
+        self._dirty = False
+        self._snapshot = ""
+        self._deleted = None
+        self._notice = ""
+        self._closing = False
+        self.hotkey_failed = False
         self._registered_hotkey = False
         self._hotkey_hwnd = 0
         self._hotkey_registration_scheduled = False
@@ -1637,21 +1240,18 @@ class ClickerShell(QMainWindow):
         self._last_control_stop_tick = None
         self._last_hotkey_stamp = None
         self.global_hotkey = InputBinding("keyboard", 0x77, 0, "F8")
-        self.input_mode = "原生"
-        self.target_window: WindowInfo | None = None
-        self.ahk_path = str(self._settings.value("runtime/ahk_path", "") or "")
         self.bridge = UiBridge(self)
         self.bridge.execution_error.connect(self.execution_failed)
         self.bridge.execution_stopped.connect(self.stop_execution)
         self.bridge.recording_finished.connect(self.finish_recording)
         self.bridge.recording_error.connect(self.recording_failed)
         self.native_scheduler = NativeScheduler(lambda message: self.bridge.execution_error.emit(message), on_stopped=self.bridge.execution_stopped.emit)
-        self.ahk_runner = AhkRunner()
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(250)
         self._save_timer.timeout.connect(self.save_configuration)
         self.shutdown_countdown = ShutdownCountdown(execute=self.perform_shutdown)
+        self._timed_blank = False
         self._shutdown_timer = QTimer(self)
         self._shutdown_timer.setInterval(1000)
         self._shutdown_timer.timeout.connect(self.update_shutdown)
@@ -1662,7 +1262,7 @@ class ClickerShell(QMainWindow):
         self.setMinimumSize(QSize(740, 250))
         saved_geometry = self._settings.value("window/geometry")
         if saved_geometry is None or not self.restoreGeometry(saved_geometry):
-            self.resize(740, 420)
+            self.resize(804, 478)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         if os.environ.get("QINGYUN_RUNTIME_CACHE"):
             self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -1675,49 +1275,44 @@ class ClickerShell(QMainWindow):
         root.setObjectName("root")
         self.setCentralWidget(root)
         main = QVBoxLayout(root)
-        main.setContentsMargins(20, 14, 20, 12)
+        main.setContentsMargins(16, 10, 16, 14)
         main.setSpacing(9)
 
         heading = QHBoxLayout()
-        heading.setSpacing(4)
-        engine_label = QLabel("输入方式")
-        engine_label.setObjectName("engineLabel")
-        heading.addWidget(engine_label)
-
-        engine_switch = QFrame()
-        engine_switch.setObjectName("engineSwitch")
-        engine_switch_layout = QHBoxLayout(engine_switch)
-        engine_switch_layout.setContentsMargins(1, 1, 1, 1)
-        engine_switch_layout.setSpacing(0)
-        self.engine_modes = QButtonGroup(self)
-        self.engine_modes.setExclusive(True)
-        self.engine_buttons: dict[str, QPushButton] = {}
-        for mode, width in (("原生", 46), ("AHK", 44), ("AHK窗口", 66)):
-            button = QPushButton(mode)
-            button.setObjectName("engineOption")
-            button.setCheckable(True)
-            button.setFixedWidth(width)
-            self.engine_modes.addButton(button)
-            self.engine_buttons[mode] = button
-            engine_switch_layout.addWidget(button)
-        heading.addWidget(engine_switch)
-
-        self.target_button = QPushButton("选择窗口")
-        self.target_button.setObjectName("targetWindowButton")
-        self.target_button.setFixedHeight(34)
-        self.target_button.clicked.connect(self.select_target_window)
-        self.target_button.setVisible(False)
-        heading.addWidget(self.target_button)
-        for mode, button in self.engine_buttons.items():
-            button.toggled.connect(lambda checked, selected=mode: checked and self.set_input_mode(selected))
-
-        heading.addStretch(1)
-        interval_label = QLabel("间隔")
-        interval_label.setObjectName("columnLabel")
-        interval_label.setFixedWidth(78)
-        interval_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        heading.addWidget(interval_label)
-        heading.addSpacing(116)
+        heading.setSpacing(8)
+        self.current_button = QPushButton()
+        self.current_button.setObjectName("current")
+        self.current_button.setIcon(icon("folder", "#0a71d9", 19))
+        self.current_button.setIconSize(QSize(19,19))
+        self.current_button.setMaximumWidth(216)
+        self.current_button.clicked.connect(self.reveal_current)
+        self.summary = QLabel()
+        self.summary.setObjectName("meta")
+        self.summary.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.undo_button = QPushButton("撤销删除")
+        self.undo_button.setObjectName("undo")
+        self.undo_button.clicked.connect(self.undo_delete)
+        self.undo_button.hide()
+        self._undo_timer = QTimer(self)
+        self._undo_timer.setSingleShot(True)
+        self._undo_timer.timeout.connect(self.forget_deleted)
+        self.retry_button = QPushButton("重试")
+        self.retry_button.setObjectName("quietButton")
+        self.retry_button.clicked.connect(lambda: self._register_global_hotkey())
+        self.retry_button.hide()
+        self.help_button = QPushButton()
+        self.help_button.setObjectName("tool")
+        self.help_button.setIcon(icon("help", "#445873", 20))
+        self.help_button.setIconSize(QSize(20,20))
+        self.help_button.setToolTip("使用说明")
+        self.help_button.setAccessibleName("使用说明")
+        self.help_button.setFixedSize(32, 32)
+        self.help_button.clicked.connect(self.show_help)
+        heading.addWidget(self.current_button)
+        heading.addWidget(self.summary, 1)
+        heading.addWidget(self.undo_button)
+        heading.addWidget(self.retry_button)
+        heading.addWidget(self.help_button)
         main.addLayout(heading)
 
         self.scroll = QScrollArea()
@@ -1729,45 +1324,42 @@ class ClickerShell(QMainWindow):
         self.groups_panel.setObjectName("groupsPanel")
         self.groups_layout = QVBoxLayout(self.groups_panel)
         self.groups_layout.setContentsMargins(0, 0, 0, 0)
-        self.groups_layout.setSpacing(0)
+        self.groups_layout.setSpacing(10)
         self.groups_layout.addStretch(1)
         self.scroll.setWidget(self.groups_panel)
         main.addWidget(self.scroll, 1)
 
         controls = QHBoxLayout()
         controls.setSpacing(6)
-        self.add_action_button = QPushButton("＋")
-        self.add_action_button.setObjectName("addButton")
-        self.add_action_button.setToolTip("添加动作")
-        self.add_action_button.setFixedWidth(32)
+        self.add_action_button = QPushButton("添加动作")
+        self.add_action_button.setIcon(icon("plus", "#096ecf"))
+        self.add_action_button.setToolTip("添加到当前组")
         self.add_action_button.clicked.connect(self.add_action)
         controls.addWidget(self.add_action_button)
 
         self.add_group_button = QPushButton("新分组")
-        self.add_group_button.setObjectName("addGroupButton")
+        self.add_group_button.setObjectName("quietButton")
         self.add_group_button.clicked.connect(self.add_group)
         controls.addWidget(self.add_group_button)
 
-        self.import_button = QPushButton("导入")
-        self.import_button.setObjectName("quietButton")
-        self.import_button.clicked.connect(self.import_configuration)
-        self.export_button = QPushButton("导出")
-        self.export_button.setObjectName("quietButton")
-        self.export_button.clicked.connect(self.export_configuration)
+        self.import_button = QPushButton()
+        self.import_button.setIcon(icon("more"))
+        self.import_button.setFixedWidth(32)
+        self.import_button.setObjectName("tool")
+        self.import_button.setToolTip("导入、导出、恢复配置")
+        self.import_button.setAccessibleName("配置管理")
+        self.import_button.clicked.connect(self.config_menu)
         controls.addWidget(self.import_button)
-        controls.addWidget(self.export_button)
         controls.addStretch(1)
 
         self.recording_button = QPushButton("录制动作")
-        self.recording_button.setFixedWidth(80)
-        self.recording_button.setObjectName("shutdownButton")
+        self.shutdown_button = TimerButton()
+        self.recording_button.setFixedWidth(self.shutdown_button.width())
+        self.recording_button.setIcon(icon("record","#dc454a"))
+        self.recording_button.setObjectName("recording")
         self.recording_button.setToolTip("3秒后录制；再次点击、F9或总启停键结束，保存到当前动作组")
         self.recording_button.clicked.connect(self.toggle_recording)
         controls.addWidget(self.recording_button)
-        self.shutdown_button = QPushButton("定时关机")
-        self.shutdown_button.setObjectName("shutdownButton")
-        self.shutdown_button.setMinimumWidth(128)
-        self.shutdown_button.setToolTip("设置多少分钟后关机；再次点击取消，退出软件也会取消")
         self.shutdown_button.clicked.connect(self.toggle_shutdown)
         controls.addWidget(self.shutdown_button)
         controls.addStretch(1)
@@ -1777,12 +1369,13 @@ class ClickerShell(QMainWindow):
         controls.addWidget(global_label)
         self.hotkey_button = QPushButton("F8")
         self.hotkey_button.setObjectName("hotkeyButton")
-        self.hotkey_button.setFixedWidth(72)
+        self.hotkey_button.setMinimumWidth(50)
         self.hotkey_button.setToolTip("点击后录入新的全局启动/停止按键")
         self.hotkey_button.clicked.connect(self.capture_global_hotkey)
         controls.addWidget(self.hotkey_button)
 
         self.start_button = QPushButton("启动")
+        self.start_button.setIcon(icon("play", "#ffffff", 14))
         self.start_button.setToolTip("启动当前组：自动动作执行，绑定动作监听；重复输出按先后执行")
         self.start_button.setObjectName("primaryButton")
         self.start_button.setProperty("launch", True)
@@ -1792,7 +1385,92 @@ class ClickerShell(QMainWindow):
 
         self.load_configuration()
         self._loading = False
+        self.refresh_footer()
         self.setFocus()
+
+    def show_help(self):
+        dialog = HelpDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def manage_group(self, group):
+        if self._running or self.recorder:
+            return
+        menu = QMenu(self)
+        rename = menu.addAction("重命名")
+        duplicate = menu.addAction("复制组")
+        delete = menu.addAction("删除组")
+        delete.setDisabled(len(self.groups) == 1)
+        anchor = group.delete_button
+        selected = menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+        menu.deleteLater()
+        if self._running or self.recorder:
+            return
+        if selected == delete:
+            self.delete_group(group)
+        elif selected == duplicate:
+            names = {g.name.casefold() for g in self.groups}
+            name = group.name + " 副本"
+            i = 2
+            while name.casefold() in names:
+                name = f"{group.name} 副本 {i}"
+                i += 1
+            self.create_group(name, data=group.to_dict())
+            self.queue_reveal()
+        elif selected == rename:
+            name, ok = QInputDialog.getText(self, "重命名", "动作组名称", text=group.name)
+            name = name.strip()
+            if ok and name and not self._running and not self.recorder:
+                if any(g is not group and g.name.casefold() == name.casefold() for g in self.groups):
+                    QMessageBox.information(self, "名称已存在", "请使用另一个动作组名称。")
+                    return
+                group.name = name
+                group.name_button.setText(name)
+                group.name_button.setToolTip(name + "  ·  点击切换当前组，右键管理")
+                self.schedule_save()
+
+    def add_to_group(self, group):
+        if not self._running and not self.recorder:
+            self.activate_group(group)
+            self.add_action()
+
+    def reveal_current(self):
+        if self.active_group:
+            if self.active_group.collapsed:
+                self.active_group.toggle_collapsed()
+            self.queue_reveal()
+
+    def queue_reveal(self, row=None):
+        def reveal():
+            group = self.active_group
+            if group and group in self.groups and not self._closing:
+                fits = group.height() + 12 <= self.scroll.viewport().height()
+                target = row if row in group.actions else (group if fits else group.header)
+                self.scroll.ensureWidgetVisible(target, 0, 6)
+        # Newly inserted rows first invalidate their parent layout. Let the
+        # scroll area publish its new range before clamping the target.
+        QTimer.singleShot(0, self, lambda: QTimer.singleShot(0, self, reveal))
+
+    def remember_deleted(self, group, index, data):
+        self._deleted = (group, index, data)
+        self.undo_button.show()
+        self._undo_timer.start(10000)
+
+    def forget_deleted(self):
+        self._deleted = None
+        self.undo_button.hide()
+        self._undo_timer.stop()
+
+    def undo_delete(self):
+        if self._deleted and not self._running and not self.recorder:
+            group, index, data = self._deleted
+            self.forget_deleted()
+            if group in self.groups:
+                self.activate_group(group)
+                group.add_action(data)
+                row = group.actions[-1]
+                group.move_action(row, index)
+                self.queue_reveal(row)
 
     def show_cache_menu(self, position):
         menu = QMenu(self)
@@ -1815,7 +1493,8 @@ class ClickerShell(QMainWindow):
         super().showEvent(event)
         if not self._hotkey_registration_scheduled:
             self._hotkey_registration_scheduled = True
-            QTimer.singleShot(100, self._register_global_hotkey)
+            self._register_global_hotkey()
+        self.queue_reveal()
 
     def toggle_shutdown(self) -> None:
         if self.shutdown_countdown.active:
@@ -1824,37 +1503,36 @@ class ClickerShell(QMainWindow):
             return
         dialog = ShutdownDialog(self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._timed_blank = dialog.blank
             self.shutdown_countdown.start(dialog.total_minutes())
             self._shutdown_timer.start()
             self.update_shutdown()
 
     def perform_shutdown(self) -> None:
-        from shutdown_timer import shutdown_windows
+        from shutdown_timer import shutdown_windows, start_blank_saver
+        modal = QApplication.activeModalWidget()
+        if modal is not None and getattr(modal, "_previewing", False):
+            modal.preview()
         self.finish_recording()
+        if self.recorder:
+            raise RuntimeError("录制尚未停止，定时任务已取消。")
         self.stop_execution()
-        self.save_configuration()
-        shutdown_windows()
+        if not self.save_configuration():
+            raise RuntimeError("无法保存最新配置，定时任务已取消。")
+        if self._timed_blank:
+            start_blank_saver()
+        else:
+            shutdown_windows()
 
     def update_shutdown(self) -> None:
         try:
             self.shutdown_countdown.tick()
-        except (OSError, subprocess.SubprocessError) as exc:
-            QMessageBox.warning(self, "关机未完成", str(exc))
-        active = self.shutdown_countdown.active
-        if active:
-            minutes, seconds = divmod(self.shutdown_countdown.remaining, 60)
-            self.shutdown_button.setText(f"取消 · {minutes:02d}:{seconds:02d}")
-        else:
+        except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+            QMessageBox.warning(self, "黑屏未完成" if self._timed_blank else "关机未完成", str(exc))
+        timer = self.shutdown_countdown
+        if not timer.active:
             self._shutdown_timer.stop()
-            self.shutdown_button.setText("定时关机")
-        self.shutdown_button.setProperty("active", active)
-        self.shutdown_button.style().unpolish(self.shutdown_button)
-        self.shutdown_button.style().polish(self.shutdown_button)
-
-    def set_input_mode(self, mode: str) -> None:
-        self.input_mode = mode
-        self.target_button.setVisible(mode == "AHK窗口")
-        self.schedule_save()
+        self.shutdown_button.present(timer.remaining if timer.active else None)
 
     def create_group(self, name: str, activate: bool = True, data: dict | None = None) -> GroupWidget:
         group = GroupWidget(self, name, data)
@@ -1891,6 +1569,7 @@ class ClickerShell(QMainWindow):
             QMessageBox.information(self, "名称已存在", "请使用另一个动作组名称。")
             return
         self.create_group(name, activate=True)
+        self.queue_reveal()
 
     def delete_group(self, group: GroupWidget) -> None:
         if self._running:
@@ -1907,6 +1586,8 @@ class ClickerShell(QMainWindow):
                 return
         index = self.groups.index(group)
         was_active = group is self.active_group
+        if self._deleted and self._deleted[0] is group:
+            self.forget_deleted()
         self.groups.remove(group)
         group.deleteLater()
         if was_active:
@@ -1915,21 +1596,9 @@ class ClickerShell(QMainWindow):
         self.schedule_save()
 
     def add_action(self) -> None:
-        if self.active_group is not None and not self._running:
+        if self.active_group is not None and not self._running and not self.recorder:
             self.active_group.add_action()
-
-    def select_target_window(self) -> None:
-        windows = visible_windows(int(self.winId()))
-        if not windows:
-            QMessageBox.information(self, "选择窗口", "当前没有可选择的可见窗口。")
-            return
-        labels = [f"{item.title}  ·  PID {item.pid}  ·  0x{item.hwnd:X}" for item in windows]
-        selected, accepted = QInputDialog.getItem(self, "选择目标窗口", "窗口：", labels, 0, False)
-        if not accepted:
-            return
-        self.target_window = windows[labels.index(selected)]
-        self.target_button.setText("已选窗口")
-        self.target_button.setToolTip(self.target_window.title)
+            self.queue_reveal(self.active_group.actions[-1])
 
     def capture_global_hotkey(self) -> None:
         previous = self.global_hotkey
@@ -1952,31 +1621,43 @@ class ClickerShell(QMainWindow):
             self.global_hotkey = previous
             self._register_global_hotkey()
             return
-        self.hotkey_button.setText(self.global_hotkey.display)
-        self.hotkey_button.setToolTip(f"全局启动/停止：{self.global_hotkey.display}")
+        self.hotkey_button.setText(binding_display(self.global_hotkey))
         self.schedule_save()
 
     def _register_global_hotkey(self, raise_error: bool = False) -> None:
+        if self._closing:
+            return
         self._unregister_global_hotkey()
         self._hotkey_hwnd = int(self.winId())
-        if not is_window(self._hotkey_hwnd):
-            if not raise_error and self._hotkey_retry_count < 5:
-                self._hotkey_retry_count += 1
-                QTimer.singleShot(200, self._register_global_hotkey)
-            return
         try:
+            if not is_window(self._hotkey_hwnd):
+                raise OSError(1400, "窗口尚未就绪")
             register_hotkey(self._hotkey_hwnd, self.HOTKEY_ID, self.global_hotkey)
+        except OSError as exc:
+            if not raise_error and exc.errno == 1400 and self._hotkey_retry_count < 5:
+                self.hotkey_failed = True
+                self._hotkey_retry_count += 1
+                QTimer.singleShot(200, self, self._register_global_hotkey)
+                return
+            self._hotkey_status(False, exc.errno)
+            if raise_error:
+                QMessageBox.warning(self, "快捷键不可用", f"{self.global_hotkey.display} 注册失败，请尝试其他按键。")
+                raise
+        else:
             self._registered_hotkey = True
             self._hotkey_retry_count = 0
-        except OSError as exc:
-            if not raise_error and getattr(exc, "errno", None) == 1400 and self._hotkey_retry_count < 5:
-                self._hotkey_retry_count += 1
-                QTimer.singleShot(200, self._register_global_hotkey)
-                return
-            if raise_error:
-                QMessageBox.warning(self, "快捷键不可用", f"{self.global_hotkey.display} 已被其他程序占用。")
-                raise
-            self.hotkey_button.setToolTip(f"注册失败：{exc}")
+            self._hotkey_status(True)
+
+    def _hotkey_status(self, ok, error=None):
+        self.hotkey_failed = not ok
+        key = binding_display(self.global_hotkey)
+        label = "已占用" if error == 1409 else "不可用"
+        self.hotkey_button.setText(key if ok else f"{key} {label}")
+        self.hotkey_button.setToolTip("点击录入总启停键" if ok else "点击改键，或释放占用后重试")
+        self.hotkey_button.setProperty("failed", not ok)
+        restyle(self.hotkey_button)
+        self.retry_button.setVisible(not ok)
+        self.refresh_footer()
 
     def _unregister_global_hotkey(self) -> None:
         if self._registered_hotkey and self._hotkey_hwnd:
@@ -2019,6 +1700,18 @@ class ClickerShell(QMainWindow):
     def start_execution(self) -> None:
         if self.recorder:
             return
+        if getattr(self, "_legacy_target", False):
+            if QMessageBox.question(self, "确认输入目标", "旧配置使用 AHK。本版只向前台窗口发送原生输入。转换后请再次启动。",
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+                self._legacy_target = False
+                self.schedule_save()
+            return
+        if self.hotkey_failed:
+            self._register_global_hotkey()
+            if self.hotkey_failed:
+                QMessageBox.information(self, "无法启动", "总启停键不可用，请点击底部的快捷键改键，或释放占用后重试。")
+                return
         group = self.active_group
         if group is None:
             return
@@ -2028,29 +1721,8 @@ class ClickerShell(QMainWindow):
             QMessageBox.information(self, "无法启动", "当前动作组没有已设置且启用的动作。")
             return
         try:
-            validate_actions(actions, self.global_hotkey, labels=[row.row_label for row, _ in entries],
-                             allow_overlap=self.input_mode == "原生")
-            if self.input_mode != "原生" and any(action.sequence or action.trigger or action.mode == "burst" or action.combo_gap_ms for action in actions):
-                QMessageBox.information(self, "输入方式", "录制回放、绑定、短连发和组合间隔请使用原生输入。")
-                return
-            if self.input_mode == "原生":
-                self.native_scheduler.start(actions, stop_binding=self.global_hotkey)
-            else:
-                executable = find_ahk(self.ahk_path)
-                if executable is None:
-                    chosen, _ = QFileDialog.getOpenFileName(self, "选择 AutoHotkey v2", "", "AutoHotkey (AutoHotkey*.exe);;程序 (*.exe)")
-                    if not chosen:
-                        return
-                    executable = Path(chosen)
-                    self.ahk_path = str(executable)
-                    self._settings.setValue("runtime/ahk_path", self.ahk_path)
-                target = None
-                if self.input_mode == "AHK窗口":
-                    if self.target_window is None or not is_window(self.target_window.hwnd):
-                        QMessageBox.information(self, "目标窗口无效", "请重新选择一个正在运行的目标窗口。")
-                        return
-                    target = self.target_window.hwnd
-                self.ahk_runner.start(executable, actions, target)
+            validate_actions(actions, self.global_hotkey, labels=[row.row_label for row, _ in entries])
+            self.native_scheduler.start(actions, stop_binding=self.global_hotkey)
         except Exception as exc:
             QMessageBox.critical(self, "启动失败", str(exc))
             return
@@ -2059,6 +1731,9 @@ class ClickerShell(QMainWindow):
 
     def play_sequence(self, config: ActionConfig) -> bool:
         if self.recorder:
+            return False
+        if self.hotkey_failed or getattr(self, "_legacy_target", False):
+            QMessageBox.warning(self, "无法试放", "请先确认原生输入和总启停键可用。")
             return False
         self.stop_execution()
         try:
@@ -2074,8 +1749,8 @@ class ClickerShell(QMainWindow):
         if self.recorder:
             self.finish_recording()
             return
-        if self.input_mode != "原生":
-            QMessageBox.information(self, "输入方式", "全屏录制和回放请使用原生输入。")
+        if self.hotkey_failed:
+            QMessageBox.warning(self, "无法录制", "请先改键或释放总启停键后重试。")
             return
         self.stop_execution()
         recorder = NativeRecorder(self.bridge.recording_finished.emit, self.bridge.recording_error.emit,
@@ -2103,6 +1778,7 @@ class ClickerShell(QMainWindow):
                 self.recording_button.setText(f"{remaining}s")
                 return
             self.recording_button.setText("停止录制")
+            self.summary.setText("正在录制   ·   F9 停止")
             seconds = int(elapsed)
             minutes, seconds = divmod(seconds, 60)
             self._recording_group.count_label.setText(f"录制 {minutes:02d}:{seconds:02d}")
@@ -2139,6 +1815,7 @@ class ClickerShell(QMainWindow):
                 group.add_action({"sequence": sequence.to_dict(), "binding": None, "mode": "burst",
                                   "automatic_mode": "burst", "repeat_count": 1, "enabled": True,
                                   "interval_ms": 1000, "press_ms": 0})
+                self.queue_reveal(group.actions[-1])
             group.refresh_count()
         self.save_configuration()
 
@@ -2152,7 +1829,6 @@ class ClickerShell(QMainWindow):
             self._last_control_stop = time.perf_counter()
             self._last_control_stop_tick = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
         self.native_scheduler.stop()
-        self.ahk_runner.stop()
         self._running = False
         self.set_running_ui(False)
 
@@ -2164,9 +1840,12 @@ class ClickerShell(QMainWindow):
         self.start_button.setText("停止" if running else "启动")
         self.setWindowTitle(f"{APP_TITLE} — {self.active_group.name}运行中" if running and self.active_group else APP_TITLE)
         locked = running or self.recorder is not None
-        for button in self.engine_buttons.values():
-            button.setDisabled(locked)
-        self.target_button.setDisabled(locked)
+        self.start_button.setIcon(icon("stop" if running else "play", "#ffffff", 14))
+        self.start_button.setProperty("running", running)
+        restyle(self.start_button)
+        self.undo_button.setDisabled(locked)
+        self.retry_button.setDisabled(locked)
+        self.help_button.setDisabled(locked)
         self.add_action_button.setDisabled(locked)
         self.add_group_button.setDisabled(locked)
         self.import_button.setDisabled(locked)
@@ -2174,12 +1853,13 @@ class ClickerShell(QMainWindow):
         self.start_button.setDisabled(self.recorder is not None)
         for group in self.groups:
             group.set_locked(locked)
+        self.refresh_footer()
 
     def configuration_dict(self) -> dict:
         active_index = self.groups.index(self.active_group) if self.active_group in self.groups else 0
         return {
             "version": 2 if any(row.sequence for group in self.groups for row in group.actions) else 1,
-            "input_mode": self.input_mode,
+            "input_mode": "AHK" if getattr(self, "_legacy_target", False) else "原生",
             "global_hotkey": self.global_hotkey.to_dict(),
             "active_group": active_index,
             "groups": [group.to_dict() for group in self.groups],
@@ -2187,38 +1867,60 @@ class ClickerShell(QMainWindow):
 
     def schedule_save(self) -> None:
         if not self._loading and hasattr(self, "_save_timer"):
+            self._dirty = True
             self._save_timer.start()
+            self.refresh_footer()
 
-    def save_configuration(self) -> None:
-        if self._loading:
-            return
-        self._settings.setValue("configuration/json", json.dumps(self.configuration_dict(), ensure_ascii=False))
+    def storage_current(self):
         self._settings.sync()
+        return str(self._settings.value("configuration/json", "") or "") == self._snapshot
+
+    def save_configuration(self) -> bool:
+        if self._loading:
+            return False
+        self._save_timer.stop()
+        if not self._dirty:
+            return True
+        if not self.storage_current():
+            self._notice = "配置已在其他窗口更新。请先导出本窗口。"
+            self.refresh_footer()
+            return False
+        text = json.dumps(self.configuration_dict(), ensure_ascii=False)
+        if text != self._snapshot:
+            self._settings.setValue("configuration/json", text)
+            self._settings.sync()
+            if self._settings.status() != self._settings.Status.NoError:
+                self._notice = "保存失败，请先导出配置。"
+                self.refresh_footer()
+                return False
+            self._snapshot = text
+        self._dirty = False
+        return True
 
     def load_configuration(self) -> None:
-        raw = str(self._settings.value("configuration/json", "") or "")
+        self._snapshot = str(self._settings.value("configuration/json", "") or "")
         try:
-            data = json.loads(raw) if raw else {}
-        except json.JSONDecodeError:
+            data = validate_import(json.loads(self._snapshot)) if self._snapshot else {}
+        except (ValueError, TypeError, OverflowError, RecursionError):
+            self._settings.setValue("recovery/unreadable", self._snapshot)
+            self._notice = "旧配置无法读取，已保留原文。请导入有效文件。"
             data = {}
-        if not isinstance(data, dict):
-            data = {}
+        self._legacy_target = data.get("input_mode", "原生") != "原生"
         self.apply_configuration(data, replace=True)
 
     def apply_configuration(self, data: dict, replace: bool) -> None:
         if replace:
+            self.forget_deleted()
             for group in self.groups:
+                self.groups_layout.removeWidget(group)
+                group.hide()
                 group.deleteLater()
             self.groups.clear()
             self.active_group = None
-        mode = data.get("input_mode", "原生")
-        if mode not in self.engine_buttons:
-            mode = "原生"
         binding = InputBinding.from_dict(data.get("global_hotkey"))
         if binding is not None and binding.kind == "keyboard":
             self.global_hotkey = binding
-        self.hotkey_button.setText(self.global_hotkey.display)
-        self.engine_buttons[mode].setChecked(True)
+        self.hotkey_button.setText(binding_display(self.global_hotkey))
         groups_data = data.get("groups", [])
         if isinstance(groups_data, list):
             for index, group_data in enumerate(groups_data):
@@ -2237,27 +1939,104 @@ class ClickerShell(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(self, "导出动作配置", "轻云连点器配置.json", "JSON 配置 (*.json)")
         if not path:
             return
-        Path(path).write_text(json.dumps(self.configuration_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            Path(path).write_text(json.dumps(self.configuration_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+            return True
+        except OSError as exc:
+            QMessageBox.warning(self, "导出失败", str(exc))
+            return False
 
-    def import_configuration(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "导入动作配置", "", "JSON 配置 (*.json)")
-        if not path:
+    def config_menu(self):
+        menu = QMenu(self)
+        load = menu.addAction("导入配置…")
+        export = menu.addAction("导出配置…")
+        restore = menu.addAction("恢复上次替换前的配置…")
+        restore.setEnabled(self._settings.contains("recovery/before_import"))
+        selected = menu.exec(self.import_button.mapToGlobal(self.import_button.rect().bottomLeft()))
+        menu.deleteLater()
+        if selected == export:
+            self.export_configuration()
+        elif selected == restore:
+            self.import_configuration(restore=True)
+        elif selected == load:
+            self.import_configuration()
+
+    def import_configuration(self, *, restore=False) -> None:
+        if self._running or self.recorder:
             return
         try:
-            data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-            if not isinstance(data, dict) or data.get("version") not in (1, 2) or not isinstance(data.get("groups"), list):
-                raise ValueError("不是受支持的轻云连点器配置文件")
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            if restore:
+                text = self._settings.value("recovery/before_import", "")
+            else:
+                path, _ = QFileDialog.getOpenFileName(self, "导入动作配置", "", "JSON 配置 (*.json)")
+                if not path:
+                    return
+                text = Path(path).read_text(encoding="utf-8-sig")
+            data = validate_import(json.loads(text))
+        except (OSError, ValueError, TypeError, OverflowError, RecursionError) as exc:
             QMessageBox.critical(self, "导入失败", str(exc))
             return
+        total = sum(len(group["actions"]) for group in data["groups"])
+        note = f"将用 {len(data['groups'])} 组、{total} 条动作替换现有 {len(self.groups)} 组。\n替换前自动保留一份可恢复的备份。"
+        if data.get("input_mode", "原生") != "原生":
+            note += "\n旧配置使用 AHK，导入后将向前台窗口发送原生输入，原窗口定向失效。"
+        answer = QMessageBox.question(self, "恢复配置" if restore else "导入配置", note,
+                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                      QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes or self._running or self.recorder:
+            return
+        if not self.storage_current():
+            QMessageBox.warning(self, "配置已更新", "请先导出当前改动，再重新打开软件。")
+            return
+        old = self.configuration_dict()
+        self._settings.setValue("recovery/before_import", json.dumps(old, ensure_ascii=False))
+        self._settings.sync()
+        if self._settings.status() != self._settings.Status.NoError:
+            QMessageBox.warning(self, "未能备份", "当前配置未替换，请检查存储空间及权限。")
+            return
         self._loading = True
-        self.apply_configuration(data, replace=True)
-        self._loading = False
+        try:
+            self.apply_configuration(data, replace=True)
+        except (ValueError, TypeError, OverflowError, RuntimeError, KeyError) as exc:
+            self.apply_configuration(old, replace=True)
+            QMessageBox.critical(self, "未替换配置", str(exc))
+            return
+        finally:
+            self._loading = False
+        self._legacy_target = False
+        self._notice = ""
+        self._dirty = True
         self._register_global_hotkey()
         self.save_configuration()
+        self.refresh_footer()
+        self.queue_reveal()
 
     def refresh_footer(self) -> None:
-        pass
+        group = self.active_group
+        if self._loading or group is None:
+            return
+        name = self.current_button.fontMetrics().elidedText(group.name, Qt.TextElideMode.ElideRight, 132)
+        self.current_button.setText("当前组   " + name)
+        self.current_button.setToolTip(f"定位当前组 · {group.name}")
+        rows = [r for r in group.actions if r.state_button.isChecked() and (r.binding or r.sequence)]
+        auto = sum(r.trigger is None for r in rows)
+        waiting = len(rows) - auto
+        status = ("等待触发" if waiting and not auto else "运行中") if self._running else "待机"
+        text = f"{status}    ·    自动 {auto}    绑定 {waiting}"
+        limited = next((r for r in rows if getattr(r, "cycle_limit", None)), None)
+        if limited:
+            text += f"    {limited.row_label}最短 {limited.cycle_limit} ms"
+        if self.recorder:
+            text = "准备录制   ·   F9 取消"
+        if self.hotkey_failed:
+            text = "总启停键不可用，请改键或重试"
+        if self._notice:
+            text = self._notice
+        self.summary.setText(text)
+        self.summary.setToolTip(text)
+        self.summary.setProperty("running", self._running)
+        self.summary.setProperty("warning", bool(self.hotkey_failed or self._notice))
+        restyle(self.summary)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API naming
         self.finish_recording()
@@ -2267,9 +2046,16 @@ class ClickerShell(QMainWindow):
         self.shutdown_countdown.cancel()
         self._shutdown_timer.stop()
         self.stop_execution()
+        if not self.save_configuration():
+            answer = QMessageBox.question(self, "改动尚未保存", "配置无法安全写回。要放弃本窗口的未保存更改并退出吗？选择否可返回导出。",
+                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                          QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+        self._closing = True
         self._unregister_global_hotkey()
         self._settings.setValue("window/geometry", self.saveGeometry())
-        self.save_configuration()
         super().closeEvent(event)
 
 
@@ -2307,9 +2093,16 @@ def main() -> int:
                     assert window.groups[0].actions[0].press_spin.value() == DEFAULT_PRESS_MS
                     assert window.windowTitle() == APP_TITLE
                     assert window.shutdown_button.text() == "定时关机"
+                    assert window.shutdown_button.width() == window.recording_button.width()
                     assert window.recording_button.text() == "录制动作"
                     row = window.groups[0].actions[0]
-                    assert row.settings_button.text() == "绑"
+                    assert row.settings_button.text() == "绑定"
+                    assert not hasattr(window, "engine_buttons")
+                    assert window.help_button.isVisible()
+                    window.shutdown_button.switch()
+                    assert window.shutdown_button.text() == "定时黑屏"
+                    assert not window.shutdown_countdown.active
+                    window.shutdown_button.switch()
                     row.apply_action_config(ActionConfig(InputBinding("keyboard", 0x43, additional=(InputAtom("mouse", "right"),)), "hold", 2000, trigger=InputBinding("mouse", "x1"), combo_gap_ms=25))
                     assert row.execution_control.isEnabled() and row.state_button.isEnabled()
                     assert not row.repeat_button.isEnabled() and not row.hold_button.isEnabled()
@@ -2442,9 +2235,24 @@ def main() -> int:
 
             QTimer.singleShot(700, finish_smoke)
             return app.exec()
-    window = ClickerShell()
-    window.show()
-    return app.exec()
+    session = SingleWindow()
+    def wake():
+        if window.isMinimized():
+            window.showNormal()
+        window.raise_()
+        window.activateWindow()
+    try:
+        if not session.claim(wake):
+            return 0
+    except RuntimeError as exc:
+        QMessageBox.warning(None, APP_NAME, str(exc))
+        return 1
+    try:
+        window = ClickerShell(settings=app_settings())
+        window.show()
+        return app.exec()
+    finally:
+        session.close()
 
 
 if __name__ == "__main__":

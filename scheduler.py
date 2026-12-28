@@ -12,6 +12,13 @@ from input_names import atom_name, binding_display
 from models import ActionConfig, InputAtom, InputBinding
 from wininput import MODIFIER_VKS, binding_atoms, binding_down, binding_tap, binding_up, recorded_input, desktop_bounds
 from recording_models import RecordedEvent
+from precise_wait import InterruptibleTimer
+
+
+def minimum_cycle_ms(action):
+    """The minimum for ordinary taps, not the post-playback wait of a sequence."""
+    gaps = max(0, len(output_atoms(action)) - 1) if action.combo_gap_ms else 0
+    return max(action.interval_ms, action.press_ms + action.combo_gap_ms * gaps + 1)
 
 
 def output_atoms(action):
@@ -130,7 +137,7 @@ class NativeScheduler:
         self._on_stopped = on_stopped
         self._user_stop = False
         self._stop = threading.Event()
-        self._wake = threading.Event()
+        self._wake = InterruptibleTimer()
         self._thread: threading.Thread | None = None
         self._monitor = None
         self._events: deque[tuple[int, bool]] = deque()
@@ -279,7 +286,7 @@ class NativeScheduler:
                 state.sequence_due = now + first / 1_000_000
                 state.due = float("inf")
                 return
-            cycle = max(config.interval_ms, config.press_ms + config.combo_gap_ms * (len(state.atoms) - 1) + 1) / 1000
+            cycle = minimum_cycle_ms(config) / 1000
             state.due = now + cycle if config.mode != "hold" else float("inf")
             if config.mode != "hold" and config.press_ms == 0 and config.combo_gap_ms == 0 and not any(owners.get(atom) for atom in state.atoms):
                 binding_tap(config.binding)

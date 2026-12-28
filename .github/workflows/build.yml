@@ -19,7 +19,12 @@ jobs:
       - name: Build EXE
         shell: pwsh
         run: .\build_shell.ps1
+      - name: Build offline Web demo
+        run: python prototype/v22/build.py
       - uses: actions/upload-artifact@v4
         with:
           name: qingyun-clicker-windows
-          path: dist/QingyunClicker-v2.1.exe
+          path: |
+            dist/QingyunClicker-v2.2.exe
+            dist/QingyunClicker-v2.2-Web.html
+          if-no-files-found: error
